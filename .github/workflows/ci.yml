@@ -77,7 +77,7 @@ jobs:
       - name: Checkout Cypress repo
         uses: actions/checkout@v4
         with:
-          repository: "agregar_su_usergit/agregar_repo_cypress"
+          repository: "PaoloESAN/ef-sistema-incidencias-web-testing"
           token: ${{ secrets.MI_GITHUB_TOKEN_REPOS }}
 
       - name: Set up Node.js
