@@ -1,61 +1,59 @@
-name: React CI/CD Pipeline with software testing
+name: CI - Sistema de Incidencias
 
 on:
   push:
-    branches:
-      - master
+    branches: [main, master]
   pull_request:
-    branches:
-      - master
+    branches: [main, master]
 
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v2
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: "16"
+          node-version: '20'
+          cache: 'npm'
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build the app
-        run: npm run build
-
-  tests:
-    name: Run Tests
-    needs: build
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: Use Node.js 18.x to run Test
-        uses: actions/setup-node@v3
-        with:
-          node-version: 18.x
-          cache: "npm"
-
-      - name: Install Dependencies
+      - name: Install app dependencies
         run: npm ci
 
-      - name: Run Tests
-        run: npm run test
+      - name: Build production bundle
+        run: npm run build
+
+  unit-tests:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run unit tests (Jest)
+        run: CI=true npm test -- --watchAll=false
 
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
-    needs: tests 
+    needs: [build, unit-tests]
 
     outputs:
       vercel_url: ${{ steps.deploy-vercel.outputs.DEPLOY_URL }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -68,40 +66,46 @@ jobs:
           URL=$(npx vercel --prod --yes --token $VERCEL_TOKEN | tail -n 1)
           echo "DEPLOY_URL=$URL" >> $GITHUB_OUTPUT
 
-  cypress-e2e:
-    name: Cypress E2E Tests
+  e2e-tests:
+    name: Cypress E2E (Vercel)
     runs-on: ubuntu-latest
-    needs: deploy
-
+    needs: [build, unit-tests, deploy]
     steps:
-      - name: Checkout Cypress repo
-        uses: actions/checkout@v4
-        with:
-          repository: "PaoloESAN/ef-sistema-incidencias-web-testing"
-          token: ${{ secrets.MI_GITHUB_TOKEN_REPOS }}
-
-      - name: Set up Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18.x
+          node-version: '20'
 
-      - name: Force Install Cypress Module
-        run: npm install cypress --save-dev
+      - name: Checkout Cypress tests repo
+        uses: actions/checkout@v4
+        with:
+          repository: PaoloESAN/ef-sistema-incidencias-web-testing
+          token: ${{ secrets.MI_GITHUB_TOKEN_REPOS }}
+          path: cypress-tests
+
+      # El repo de Cypress no versiona package-lock.json (está en .gitignore),
+      # por eso instalamos las dependencias manualmente y usamos install: false.
+      - name: Install Cypress dependencies
+        run: npm install
+        working-directory: cypress-tests
 
       - name: Debug URL
-        run: echo "La URL recibida de Vercel es ${{ needs.deploy.outputs.vercel_url }}"
+        run: echo "La URL desplegada por Vercel es ${{ needs.deploy.outputs.vercel_url }}"
 
-      - name: Run Cypress Tests
+      # Los tests e2e apuntan al dominio fijo de producción en Vercel,
+      # no al servidor local ni a una URL de preview con autenticación.
+      - name: Run Cypress E2E against Vercel
         uses: cypress-io/github-action@v6
+        with:
+          install: false
+          working-directory: cypress-tests
+          wait-on: 'https://ef-sistema-incidencias.vercel.app/'
+          wait-on-timeout: 60
+          config: baseUrl=https://ef-sistema-incidencias.vercel.app/
+          config-file: cypress.config.js
+          spec: cypress/e2e/**/*.cy.js
         env:
-          CYPRESS_BASE_URL: ${{ needs.deploy.outputs.vercel_url }}
           CYPRESS_SCREENSHOT_ON_RUN_FAILURE: false
           CYPRESS_VIDEO: false
           ELECTRON_DISABLE_GPU: 1
           DISABLE_X1IR_WORKAROUNDS: true
-        with:
-          install: false
-          component: false
-          record: false
-          publish-summary: true
-          browser: chrome

@@ -6,6 +6,58 @@ const statuses = ['Abierta', 'En progreso', 'Resuelta'];
 const priorities = ['Alta', 'Media', 'Baja'];
 const categories = ['Tecnología', 'Infraestructura', 'Seguridad', 'Servicios', 'Otro'];
 
+/* ---------- Seguridad: saneamiento y validación de datos de localStorage ---------- */
+
+/**
+ * Escapa caracteres HTML para evitar que contenido inyectado en localStorage
+ * se interprete como HTML/JS si en el futuro se renderiza con innerHTML
+ * o se muestra en atributos del DOM.
+ */
+const escapeHtml = (text) => {
+  if (typeof text !== 'string') return String(text ?? '');
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+};
+
+/**
+ * Valida que un objeto incidente tenga todos los campos esperados y que
+ * sean del tipo correcto (string). Descarta objetos malformados.
+ */
+const isValidIncident = (incident) => {
+  if (!incident || typeof incident !== 'object') return false;
+  const requiredStringFields = [
+    'id',
+    'title',
+    'description',
+    'category',
+    'priority',
+    'status',
+    'reporter',
+    'location',
+    'createdAt',
+  ];
+  return requiredStringFields.every((field) => typeof incident[field] === 'string');
+};
+
+/**
+ * Devuelve una copia del incidente con todos sus campos de texto escapados.
+ */
+const sanitizeIncident = (incident) => ({
+  id: escapeHtml(incident.id),
+  title: escapeHtml(incident.title),
+  description: escapeHtml(incident.description),
+  category: escapeHtml(incident.category),
+  priority: escapeHtml(incident.priority),
+  status: escapeHtml(incident.status),
+  reporter: escapeHtml(incident.reporter),
+  location: escapeHtml(incident.location),
+  createdAt: escapeHtml(incident.createdAt),
+});
+
 const daysAgo = (days) => {
   const date = new Date();
   date.setDate(date.getDate() - days);
@@ -65,7 +117,8 @@ const getStoredIncidents = () => {
     if (!stored) return { incidents: sampleIncidents, error: '' };
     const incidents = JSON.parse(stored);
     if (!Array.isArray(incidents)) throw new Error('El formato guardado no es válido.');
-    return { incidents, error: '' };
+    const safeIncidents = incidents.filter(isValidIncident).map(sanitizeIncident);
+    return { incidents: safeIncidents, error: '' };
   } catch {
     return {
       incidents: sampleIncidents,
@@ -132,9 +185,14 @@ function App() {
   const submitIncident = (event) => {
     event.preventDefault();
     const newIncident = {
-      ...form,
       id: `INC-${Date.now().toString().slice(-6)}`,
+      title: escapeHtml(form.title),
+      description: escapeHtml(form.description),
+      category: escapeHtml(form.category),
+      priority: escapeHtml(form.priority),
       status: 'Abierta',
+      reporter: escapeHtml(form.reporter),
+      location: escapeHtml(form.location),
       createdAt: new Date().toISOString(),
     };
     setIncidents((current) => [newIncident, ...current]);
