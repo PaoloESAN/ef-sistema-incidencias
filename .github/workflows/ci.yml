@@ -1,0 +1,107 @@
+name: React CI/CD Pipeline with software testing
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v2
+        with:
+          node-version: "16"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the app
+        run: npm run build
+
+  tests:
+    name: Run Tests
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Use Node.js 18.x to run Test
+        uses: actions/setup-node@v3
+        with:
+          node-version: 18.x
+          cache: "npm"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Tests
+        run: npm run test
+
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    needs: tests 
+
+    outputs:
+      vercel_url: ${{ steps.deploy-vercel.outputs.DEPLOY_URL }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Vercel
+        id: deploy-vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          URL=$(npx vercel --prod --yes --token $VERCEL_TOKEN | tail -n 1)
+          echo "DEPLOY_URL=$URL" >> $GITHUB_OUTPUT
+
+  cypress-e2e:
+    name: Cypress E2E Tests
+    runs-on: ubuntu-latest
+    needs: deploy
+
+    steps:
+      - name: Checkout Cypress repo
+        uses: actions/checkout@v4
+        with:
+          repository: "agregar_su_usergit/agregar_repo_cypress"
+          token: ${{ secrets.MI_GITHUB_TOKEN_REPOS }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18.x
+
+      - name: Force Install Cypress Module
+        run: npm install cypress --save-dev
+
+      - name: Debug URL
+        run: echo "La URL recibida de Vercel es ${{ needs.deploy.outputs.vercel_url }}"
+
+      - name: Run Cypress Tests
+        uses: cypress-io/github-action@v6
+        env:
+          CYPRESS_BASE_URL: ${{ needs.deploy.outputs.vercel_url }}
+          CYPRESS_SCREENSHOT_ON_RUN_FAILURE: false
+          CYPRESS_VIDEO: false
+          ELECTRON_DISABLE_GPU: 1
+          DISABLE_X1IR_WORKAROUNDS: true
+        with:
+          install: false
+          component: false
+          record: false
+          publish-summary: true
+          browser: chrome
